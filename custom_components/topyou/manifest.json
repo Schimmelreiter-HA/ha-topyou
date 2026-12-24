@@ -1,0 +1,18 @@
+{
+  "domain": "topyou",
+  "name": "Topyou",
+  "categories": [
+    "productivity_information"
+  ],
+  "codeowners": [
+    "@Schimmelreiter"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/Schimmelreiter-HA/ha-topyou",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/Schimmelreiter-HA/ha-topyou/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.4.0"
+}

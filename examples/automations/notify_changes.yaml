@@ -1,0 +1,30 @@
+# Notify on every status change, hand-off and delivery of a Topyou parcel.
+
+alias: "Topyou: parcel news"
+mode: queued
+max: 10
+
+triggers:
+  - trigger: event
+    event_type: topyou_parcel_status_changed
+    id: changed
+  - trigger: event
+    event_type: topyou_parcel_handed_off
+    id: handed_off
+  - trigger: event
+    event_type: topyou_parcel_delivered
+    id: delivered
+
+actions:
+  - action: notify.mobile_app
+    data:
+      title: "Topyou: {{ trigger.event.data.contents or trigger.event.data.barcode }}"
+      message: >-
+        {% set d = trigger.event.data %}
+        {% if trigger.id == 'handed_off' %}
+        Now with {{ d.new_carrier }} as {{ d.new_tracking_code }}
+        {% elif trigger.id == 'delivered' %}
+        Delivered
+        {% else %}
+        {{ d.new_status }}: {{ d.raw_status }}
+        {% endif %}
