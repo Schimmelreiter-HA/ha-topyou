@@ -26,15 +26,30 @@ from .const import (
     TRACKING_URL,
     ParcelStatus,
 )
-from .handoff import carrier_page, hand_off_target
+from .handoff import carrier_page
 
 _LOGGER = logging.getLogger(__name__)
 
-# The courier's own words, passed on by Topyou, which has no code for this. Not
+# The courier's own words, passed on by Topyou, which has no code for these. Not
 # "Shipment is out for delivery": that one is a handover between carriers.
-_OUT_FOR_DELIVERY = (
-    "driver is out for delivery",
-    "delivery associate is out for delivery",
+_TEXT_RULES: tuple[tuple[re.Pattern[str], ParcelStatus], ...] = tuple(
+    (re.compile(pattern, re.IGNORECASE), status)
+    for pattern, status in (
+        (
+            r"(driver|associate|courier) is out for delivery"
+            r"|(^|, )in delivery\W*$|loaded onto the delivery vehicle",
+            ParcelStatus.OUT_FOR_DELIVERY,
+        ),
+        (
+            r"ready for pickup|handed over to pickup parcel shop",
+            ParcelStatus.AT_PICKUP_POINT,
+        ),
+        (r"consignee not present", ParcelStatus.PROBLEM),
+    )
+)
+# Not seen on a real Topyou parcel yet: reported once when it matches.
+_UNSEEN_TEXT = re.compile(
+    r"(driver|delivery associate) is out for delivery", re.IGNORECASE
 )
 
 # Topyou's numeric parcel ``status`` -> canonical ParcelStatus. The codes and
@@ -55,15 +70,23 @@ _STATUS_MAP: dict[int, ParcelStatus] = {
 
 CARRIER_ZONE = timezone(timedelta(hours=CARRIER_UTC_OFFSET_HOURS))
 
-# iMile's scans as Topyou relays them: iMile's label for the step, a comma, its
-# sentence. They state +08:00 but are on a UTC clock.
-_IMILE_SCAN = re.compile(
+# Relayed courier scans state +08:00 but are on a UTC clock: labelled ones at any
+# time, and after arrival everything that is not one of Topyou's own lines.
+_LABELLED_SCAN = re.compile(
     r"(Order Creation|Pick Up|Received|In Transit|Delivery|Delivered|Return[^,]*), "
 )
+_OWN_LINE = re.compile(r"\s*(Shipment|Carrier) ", re.IGNORECASE)
+# Topyou's own wording for something the courier scanned, on the courier's clock.
+_OWN_LINE_OF_COURIER = re.compile(
+    r"\s*Shipment (is out for delivery|delivered to customer|is undeliverable)",
+    re.IGNORECASE,
+)
+_ARRIVED_STATUS = 20
 
 # Logged once per session, so a chatty parcel does not flood the log.
 _unmapped_statuses_logged: set[str] = set()
 _unparseable_times_logged: set[str] = set()
+_unseen_texts_logged: set[str] = set()
 
 
 def map_parcel_status(status: object) -> ParcelStatus:
@@ -75,9 +98,7 @@ def map_parcel_status(status: object) -> ParcelStatus:
     except (KeyError, ValueError):
         if str(status) not in _unmapped_statuses_logged:
             _unmapped_statuses_logged.add(str(status))
-            _LOGGER.warning(
-                "Unrecognised Topyou status %s, reported as 'unknown'", status
-            )
+            _LOGGER.warning("Unrecognised Topyou status %s", status)
         return ParcelStatus.UNKNOWN
 
 
@@ -98,7 +119,19 @@ def parse_iso(value: str | None) -> datetime | None:
     return parsed
 
 
-def _event_timestamp(event: dict, *, imile: bool = False) -> str | None:
+def _is_courier_scan(event: dict) -> bool:
+    """Whether the event is on the courier's clock (UTC) instead of Topyou's."""
+    record = str(event.get("record") or "")
+    if _LABELLED_SCAN.match(record) or _OWN_LINE_OF_COURIER.match(record):
+        return True
+    try:
+        arrived = int(str(event.get("status"))) >= _ARRIVED_STATUS
+    except ValueError:
+        return False
+    return arrived and not _OWN_LINE.match(record)
+
+
+def _event_timestamp(event: dict) -> str | None:
     """Return the event's ``changeDate`` as ISO 8601, or ``None``."""
     value = str(event.get("changeDate") or "").strip().replace("/", "-")
     if not value:
@@ -112,7 +145,7 @@ def _event_timestamp(event: dict, *, imile: bool = False) -> str | None:
         return None
     if parsed.tzinfo is None:
         zone = CARRIER_ZONE
-        if imile and _IMILE_SCAN.match(str(event.get("record") or "")):
+        if _is_courier_scan(event):
             zone = UTC
         elif event.get("timeZone"):
             with contextlib.suppress(ValueError):
@@ -125,11 +158,10 @@ def _event_timestamp(event: dict, *, imile: bool = False) -> str | None:
 def _timeline(raw: dict) -> list[tuple[datetime, str, dict]]:
     """Return ``(moment, iso, event)`` oldest first; undated events are left out."""
     timeline = []
-    imile = hand_off_target(raw) == "imile"
     for event in raw.get("trackInfo") or []:
         if not isinstance(event, dict):
             continue
-        timestamp = _event_timestamp(event, imile=imile)
+        timestamp = _event_timestamp(event)
         parsed = parse_iso(timestamp)
         if timestamp is not None and parsed is not None:
             timeline.append((parsed, timestamp, event))
@@ -145,15 +177,28 @@ def _event_text(event: dict) -> str | None:
 
 def _event_status(event: dict) -> ParcelStatus | None:
     """Return the canonical status of one event, or ``None`` without a code."""
-    if _is_out_for_delivery(event):
-        return ParcelStatus.OUT_FOR_DELIVERY
+    if (text_status := _text_status(event)) is not None:
+        return text_status
     status = map_parcel_status(event.get("status"))
     return None if status is ParcelStatus.UNKNOWN else status
 
 
-def _is_out_for_delivery(event: dict) -> bool:
-    text = str(event.get("record") or "").lower()
-    return any(phrase in text for phrase in _OUT_FOR_DELIVERY)
+def _text_status(event: dict) -> ParcelStatus | None:
+    """Return the status the courier's words give, or ``None``."""
+    record = str(event.get("record") or "")
+    if (unseen := _UNSEEN_TEXT.search(record)) is not None:
+        phrase = unseen.group().lower()
+        if phrase not in _unseen_texts_logged:
+            _unseen_texts_logged.add(phrase)
+            _LOGGER.warning(
+                "Topyou text '%s' decided a parcel's status, which has not been"
+                " confirmed on a real parcel yet; please report whether it was right",
+                phrase,
+            )
+    for pattern, status in _TEXT_RULES:
+        if pattern.search(record):
+            return status
+    return None
 
 
 def _weight_kg(raw: dict) -> float | None:
@@ -294,13 +339,13 @@ def normalize_parcel(raw: dict, *, include_history: bool = False) -> dict:
     """
     barcode = raw.get("trackNumber")
     timeline = _timeline(raw)
+    event_statuses = [_event_status(event) for _, _, event in timeline]
     status = map_parcel_status(raw.get("status"))
-    if (
-        status is ParcelStatus.IN_TRANSIT
-        and timeline
-        and _is_out_for_delivery(timeline[-1][2])
-    ):
-        status = ParcelStatus.OUT_FOR_DELIVERY
+    if status is ParcelStatus.UNKNOWN and raw.get("status") is not None:
+        known = [event for event in event_statuses if event is not None]
+        status = known[-1] if known else status
+    elif status is ParcelStatus.IN_TRANSIT and timeline:
+        status = _text_status(timeline[-1][2]) or status
     delivered = status is ParcelStatus.DELIVERED
     planned_from, planned_to = planned_for_status(status, None, None)
 
@@ -320,7 +365,7 @@ def normalize_parcel(raw: dict, *, include_history: bool = False) -> dict:
         "delivered_at": timeline[-1][1] if delivered and timeline else None,
         "planned_from": planned_from,
         "planned_to": planned_to,
-        "pickup": is_pickup(None, status),
+        "pickup": is_pickup(None, status, event_statuses),
         "pickup_point": None,
         "url": carrier_page(raw) or tracking_url(barcode),
         "weight": _weight_kg(raw),

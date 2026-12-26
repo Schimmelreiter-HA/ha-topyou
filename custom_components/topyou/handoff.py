@@ -55,10 +55,18 @@ _REFUSALS = (HomeAssistantError, vol.Invalid, aiohttp.ClientError, TimeoutError)
 _NUMBER_FORMATS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"1Z[0-9A-Z]{16}"), "ups"),
     (re.compile(r"00340434\d{12}"), "dhl"),
+    # Postal numbers: the last two letters are the country whose post delivers.
+    (re.compile(r"[A-Z]{2}\d{9}AT"), "oesterreichische_post"),
+    (re.compile(r"[A-Z]{2}\d{9}BE"), "bpost"),
+    (re.compile(r"[A-Z]{2}\d{9}CH"), "swiss_post"),
     (re.compile(r"[A-Z]{2}\d{9}DE"), "dhl"),
+    (re.compile(r"[A-Z]{2}\d{9}ES"), "correos"),
+    (re.compile(r"[A-Z]{2}\d{9}FR"), "laposte"),
+    (re.compile(r"[A-Z]{2}\d{9}IT"), "poste_italiane"),
+    (re.compile(r"[A-Z]{2}\d{9}NL"), "postnl"),
+    (re.compile(r"[A-Z]{2}\d{9}US"), "usps"),
     (re.compile(r"H\d{19}"), "hermes"),
-    # 6, the date as MMDDYY, six digits. Topyou names no carrier for these
-    # (seen 2026-12-17, confirmed on iMile's own page).
+    # 6, the date as MMDDYY, six digits; Topyou names no carrier for these.
     (re.compile(r"6(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{8}"), "imile"),
 )
 
@@ -74,6 +82,9 @@ _PLAUSIBLE_NUMBERS: dict[str, re.Pattern[str]] = {
 # Arrived in the destination country, customs clearance, delivery exception.
 _ARRIVED_STATUSES = frozenset({"20", "25", "35"})
 
+
+# Logged once per session.
+_guesses_logged: set[str] = set()
 
 # What a carrier shows for a parcel it has not seen yet.
 _NOT_SCANNED = frozenset({None, ParcelStatus.REGISTERED, ParcelStatus.UNKNOWN})
@@ -120,6 +131,12 @@ def hand_off_target(raw: dict[str, Any]) -> str | None:
         return target
     for pattern, domain in _NUMBER_FORMATS:
         if pattern.fullmatch(number):
+            if domain == "imile" and domain not in _guesses_logged:
+                _guesses_logged.add(domain)
+                _LOGGER.warning(
+                    "Took a parcel for iMile by the format of its number only;"
+                    " please report it if another carrier delivers it"
+                )
             return domain
     target = _named_carrier(str(raw.get("carrierCode") or ""))
     plausible = _PLAUSIBLE_NUMBERS.get(target or "")

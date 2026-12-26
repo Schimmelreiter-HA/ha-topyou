@@ -16,7 +16,7 @@ Copy `custom_components/topyou` into `config/custom_components/`, restart Home A
 | `sensor.topyou_parcel_<code>` | One per parcel, the state is its status |
 | `sensor.topyou_delivered_parcels` | Recently delivered parcels |
 | `sensor.topyou_next_delivery`, `calendar.topyou_deliveries` | Empty: Topyou gives no delivery date |
-| `sensor.topyou_en_route_to_pickup_point`, `sensor.topyou_awaiting_pickup` | Empty: Topyou has no pickup status |
+| `sensor.topyou_en_route_to_pickup_point`, `sensor.topyou_awaiting_pickup` | Filled only when the courier's text names a pickup point |
 | `sensor.topyou_last_successful_update` | Diagnostic |
 | `button.topyou_refresh` | Poll now |
 
@@ -33,6 +33,10 @@ Parcels are polled about every two hours, not between midnight and 6 a.m., and n
 | 35 | 投递异常 | `problem` |
 | 40 | 退件 | `returning` |
 
+After arrival Topyou passes on the courier's own texts under status 20. The newest one can make the parcel `out_for_delivery`, `at_pickup_point` or `problem`. A status code that is not listed falls back to the newest event that can be mapped.
+
+Times: Topyou's own lines are in China time. Relayed courier scans are on a UTC clock, although they state +08:00.
+
 `raw_status` holds the place and text of the latest event. `url` opens Topyou's tracking page with the code filled in; press search (搜索) there.
 
 ## Hand-off
@@ -43,7 +47,7 @@ Parcels are polled about every two hours, not between midnight and 6 a.m., and n
 
 **Until the courier's first scan both list it.** Topyou still reports customs clearance while the courier only knows the order. So the parcel stays here until the courier's integration shows more than `registered`, but under the courier's `carrier` and `barcode`. The [Parcel Aggregator](https://github.com/ha-parcel-integrations/ha-parcel-aggregator) counts equal pairs once. With the courier's first scan the parcel leaves Topyou and `topyou_parcel_handed_off` fires with `new_carrier` and `new_tracking_code`.
 
-- The carrier is taken from the host of `transferNoUrl`, else from a number format that only one carrier uses (DHL `00340434…` and `…DE`, UPS `1Z…`, Hermes `H…`, iMile `6` + date as MMDDYY + six digits), else from Topyou's `carrierCode`, if the number fits that carrier. When none is certain, the parcel stays here and the log says why.
+- The carrier is taken from the host of `transferNoUrl`, else from a number format that only one carrier uses (DHL `00340434…`, UPS `1Z…`, Hermes `H…`, iMile `6` + date as MMDDYY + six digits) or from the country at the end of a postal number such as `LP123456789FR` (AT, BE, CH, DE, ES, FR, IT, NL, US), else from Topyou's `carrierCode`, if the number fits that carrier. When none is certain, the parcel stays here and the log says why.
 - Known: DHL, DPD, GLS, Hermes, UPS, iMile, FedEx, PostNL, bpost, La Poste, Österreichische Post, Swiss Post, Poste Italiane, Correos, InPost, Evri, USPS.
 - If the carrier refuses the code, for example because it does not know it yet, the parcel stays here and is offered again on every update.
 - If the carrier's integration is missing, a repair notice names it. iMile needs the separate ha-imile; without it the parcel stays here without a notice, and `url` opens it on iMile's page.
@@ -56,10 +60,12 @@ Parcels are polled about every two hours, not between midnight and 6 a.m., and n
 
 ## What is confirmed
 
-A real parcel (December 2026) confirmed the event format, its time zone, the weight in kilograms and an iMile number without a carrier name. After its arrival Topyou reported customs clearance, and iMile scanned it three days later; Topyou did not name iMile or pass that scan on in the two hours after it. Still assumed:
+Seen on real parcels: the event format, the two clocks, the weight in kilograms, an iMile number without a carrier name, and customs events that arrive after the courier's first own scan. Not seen yet, and reported in the log the first time it matters:
 
-- what `carrierCode` and `transferNoUrl` hold when Topyou fills them
-- the courier's texts that make a parcel `out_for_delivery`: "driver is out for delivery" and "delivery associate is out for delivery", and the UTC clock of relayed iMile scans, as documented by [universal-parcel-scraper](https://github.com/plhery/universal-parcel-scraper)
+- the texts "driver is out for delivery" and "delivery associate is out for delivery"
+- whether the format of an iMile number is ever used by another courier
+
+What `carrierCode` and `transferNoUrl` hold when Topyou fills them is not known either.
 
 ## Disclaimer
 

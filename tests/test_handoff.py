@@ -78,6 +78,10 @@ def _carrier_lists(hass, status, *, domain="dhl", number=NUMBER, name="DHL"):
         ({"transferNo": "1Z999AA10123456784"}, "ups"),
         ({"transferNo": "0034 0434 1610 9400 0001"}, "dhl"),
         ({"transferNo": "LX123456789DE"}, "dhl"),
+        ({"transferNo": "LP123456789FR"}, "laposte"),
+        ({"transferNo": "LP123456789AT"}, "oesterreichische_post"),
+        # a post without a known integration
+        ({"transferNo": "LP123456789GB"}, None),
         ({"transferNo": "H1000000000000000001"}, "hermes"),
         ({"transferNo": "6121726000001", "carrierCode": ""}, "imile"),
         # ambiguous or unknown: never guess
@@ -92,6 +96,12 @@ def _carrier_lists(hass, status, *, domain="dhl", number=NUMBER, name="DHL"):
 )
 def test_target(raw, target):
     assert hand_off_target(raw) == target
+
+
+def test_an_imile_number_warns_once(caplog):
+    for _ in range(2):
+        assert hand_off_target({"transferNo": "6121726000001"}) == "imile"
+    assert caplog.text.count("by the format of its number only") == 1
 
 
 def test_transfer_number_is_cleaned():

@@ -634,3 +634,21 @@ async def test_a_parcel_the_delivered_list_leaves_out_still_fires_delivered(hass
 
     assert sorted(e.data["barcode"] for e in delivered) == sorted([first, second])
     assert len(coordinator.delivered) == 1
+
+
+async def test_a_failing_fetch_warns_once_per_code(hass, caplog):
+    entry = _entry_with([{CONF_TRACKING_CODE: ACTIVE_CODE}])
+    entry.add_to_hass(hass)
+    client = AsyncMock()
+    client.async_get_parcel.return_value = active_sample()
+    coordinator = TopyouCoordinator(hass, client, entry)
+    await coordinator._async_update_data()
+    client.async_get_parcel.side_effect = TopyouApiError("HTTP 500")
+    for _ in range(3):
+        await coordinator._async_update_data()
+    warnings = [
+        record
+        for record in caplog.records
+        if record.levelname == "WARNING" and "fetch failed" in record.message
+    ]
+    assert len(warnings) == 1

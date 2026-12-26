@@ -5,7 +5,7 @@ import sys
 import pytest
 from pytest_homeassistant_custom_component.plugins import hass  # noqa: F401
 
-from custom_components.topyou import parcels
+from custom_components.topyou import handoff, parcels
 
 
 @pytest.fixture(autouse=True)
@@ -25,6 +25,8 @@ def reset_one_shot_warnings():
     """
     parcels._unmapped_statuses_logged.clear()
     parcels._unparseable_times_logged.clear()
+    parcels._unseen_texts_logged.clear()
+    handoff._guesses_logged.clear()
 
 
 if sys.platform == "win32":

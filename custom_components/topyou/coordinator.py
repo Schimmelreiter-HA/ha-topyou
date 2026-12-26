@@ -162,6 +162,8 @@ class TopyouCoordinator(DataUpdateCoordinator[list[dict]]):
         # dropping its sensor. Lives for the integration's lifetime (resets on
         # restart).
         self._raw_cache: dict[str, dict] = {}
+        # Codes whose failed fetch was already logged as a warning this session.
+        self._fetch_warned: set[str] = set()
         # Tracking codes confirmed delivered on a prior refresh — excluded
         # from the fetch this cycle since a delivered parcel's payload can
         # never change again. Keyed on the code the request was made with,
@@ -288,7 +290,13 @@ class TopyouCoordinator(DataUpdateCoordinator[list[dict]]):
                 if not isinstance(result, (TopyouApiError, aiohttp.ClientError)):
                     raise result
                 errors += 1
-                _LOGGER.warning("Topyou fetch failed for %s: %s", code, result)
+                _LOGGER.log(
+                    logging.DEBUG if code in self._fetch_warned else logging.WARNING,
+                    "Topyou fetch failed for %s: %s",
+                    code,
+                    result,
+                )
+                self._fetch_warned.add(code)
                 cached = self._raw_cache.get(code)
                 if cached is not None:
                     raws_by_code[code] = cached
