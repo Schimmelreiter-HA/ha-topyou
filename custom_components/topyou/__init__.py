@@ -69,7 +69,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TopyouConfigEntry) -> bo
     @callback
     def _carrier_event(event: Event) -> None:
         # The carrier's first own scan ends the time both list the parcel.
-        domain = event.event_type.partition("_parcel_")[0]
+        domain = str(event.event_type).partition("_parcel_")[0]
         if coordinator.handoff.async_note_carrier_event(domain, event.data) and (
             coordinator.hand_off_pending
         ):

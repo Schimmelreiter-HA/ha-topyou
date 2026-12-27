@@ -354,12 +354,12 @@ class TopyouCoordinator(DataUpdateCoordinator[list[dict]]):
         incoming = normalized_active + delivered_sorted
         self._fire_change_events(incoming)
         self._known_state = {
-            code: parcel["status"] for parcel in incoming if (code := _own_code(parcel))
+            own: parcel["status"] for parcel in incoming if (own := _own_code(parcel))
         }
         self._known_delivery_times = {
-            code: (parcel.get("planned_from"), parcel.get("planned_to"))
+            own: (parcel.get("planned_from"), parcel.get("planned_to"))
             for parcel in incoming
-            if (code := _own_code(parcel))
+            if (own := _own_code(parcel))
         }
 
         # Only stamp the diagnostic timestamp when at least one fetch actually

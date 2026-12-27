@@ -44,12 +44,11 @@ _TEXT_RULES: tuple[tuple[re.Pattern[str], ParcelStatus], ...] = tuple(
             r"ready for pickup|handed over to pickup parcel shop",
             ParcelStatus.AT_PICKUP_POINT,
         ),
-        (r"consignee not present", ParcelStatus.PROBLEM),
+        (
+            r"consignee not present|delivery attempt finished|was not picked up",
+            ParcelStatus.PROBLEM,
+        ),
     )
-)
-# Not seen on a real Topyou parcel yet: reported once when it matches.
-_UNSEEN_TEXT = re.compile(
-    r"(driver|delivery associate) is out for delivery", re.IGNORECASE
 )
 
 # Topyou's numeric parcel ``status`` -> canonical ParcelStatus. The codes and
@@ -75,7 +74,13 @@ CARRIER_ZONE = timezone(timedelta(hours=CARRIER_UTC_OFFSET_HOURS))
 _LABELLED_SCAN = re.compile(
     r"(Order Creation|Pick Up|Received|In Transit|Delivery|Delivered|Return[^,]*), "
 )
-_OWN_LINE = re.compile(r"\s*(Shipment|Carrier) ", re.IGNORECASE)
+_OWN_LINE = re.compile(
+    r"\s*((Shipment|Carrier) |Arrived in destination country"
+    r"|The destination port cargo terminal notifies|Import clearance success"
+    r"|Parcel in transit\W*$|Customs clearance warehouse (entry|outbound)"
+    r"|Cargo handling completed)",
+    re.IGNORECASE,
+)
 # Topyou's own wording for something the courier scanned, on the courier's clock.
 _OWN_LINE_OF_COURIER = re.compile(
     r"\s*Shipment (is out for delivery|delivered to customer|is undeliverable)",
@@ -86,7 +91,6 @@ _ARRIVED_STATUS = 20
 # Logged once per session, so a chatty parcel does not flood the log.
 _unmapped_statuses_logged: set[str] = set()
 _unparseable_times_logged: set[str] = set()
-_unseen_texts_logged: set[str] = set()
 
 
 def map_parcel_status(status: object) -> ParcelStatus:
@@ -144,7 +148,7 @@ def _event_timestamp(event: dict) -> str | None:
             _LOGGER.warning("Topyou event has an unreadable changeDate %r", value)
         return None
     if parsed.tzinfo is None:
-        zone = CARRIER_ZONE
+        zone: tzinfo = CARRIER_ZONE
         if _is_courier_scan(event):
             zone = UTC
         elif event.get("timeZone"):
@@ -186,15 +190,6 @@ def _event_status(event: dict) -> ParcelStatus | None:
 def _text_status(event: dict) -> ParcelStatus | None:
     """Return the status the courier's words give, or ``None``."""
     record = str(event.get("record") or "")
-    if (unseen := _UNSEEN_TEXT.search(record)) is not None:
-        phrase = unseen.group().lower()
-        if phrase not in _unseen_texts_logged:
-            _unseen_texts_logged.add(phrase)
-            _LOGGER.warning(
-                "Topyou text '%s' decided a parcel's status, which has not been"
-                " confirmed on a real parcel yet; please report whether it was right",
-                phrase,
-            )
     for pattern, status in _TEXT_RULES:
         if pattern.search(record):
             return status

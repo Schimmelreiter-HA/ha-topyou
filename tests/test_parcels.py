@@ -164,6 +164,12 @@ def test_the_event_time_zone_is_used():
             ParcelStatus.AT_PICKUP_POINT,
         ),
         ("consignee not present", ParcelStatus.PROBLEM),
+        (
+            "Delivery, Delivery attempt finished, return to Local logistics"
+            " company warehouse",
+            ParcelStatus.PROBLEM,
+        ),
+        ("Parcel was not picked up", ParcelStatus.PROBLEM),
         ("In delivery area", ParcelStatus.IN_TRANSIT),
         ("Shipment is out for delivery", ParcelStatus.IN_TRANSIT),
     ],
@@ -183,6 +189,17 @@ def test_the_couriers_words_refine_the_status(record, status):
         ("Shipment arrived in the destination country ", "20", "+08:00"),
         ("Shipment completed the customs clearance process", "20", "+08:00"),
         ("Departed from the warehouse", "10", "+08:00"),
+        ("Arrived in destination country/region", "20", "+08:00"),
+        (
+            "The destination port cargo terminal notifies the delivery",
+            "20",
+            "+08:00",
+        ),
+        ("Import clearance success", "20", "+08:00"),
+        ("Parcel in transit", "20", "+08:00"),
+        ("Customs clearance warehouse entry", "20", "+08:00"),
+        ("Customs clearance warehouse outbound", "20", "+08:00"),
+        ("Cargo handling completed, awaiting final delivery", "20", "+08:00"),
         # the courier's scans: UTC, whatever the number looks like
         ("Delivery, Your order has arrived at X", None, "+00:00"),
         ("Votre colis est arrivé en France", "20", "+00:00"),
@@ -215,15 +232,6 @@ def test_a_visit_to_a_pickup_point_is_remembered():
     shop = event("2026/12/22 09:00:00", "", "Ready For Pickup")
     later = event("2026/12/23 09:00:00", "", "Signed")
     assert normalize_parcel(track("X", 30, [shop, later]))["pickup"] is True
-
-
-def test_unconfirmed_texts_warn_once(caplog):
-    raw = track(
-        "X", 20, [event("2026/12/22 09:00:00", "", "Driver is out for delivery")]
-    )
-    normalize_parcel(raw)
-    normalize_parcel(raw)
-    assert caplog.text.count("has not been confirmed on a real parcel") == 1
 
 
 def test_odd_weights():

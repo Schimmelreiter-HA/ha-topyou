@@ -60,10 +60,7 @@ Times: Topyou's own lines are in China time. Relayed courier scans are on a UTC 
 
 ## What is confirmed
 
-Seen on real parcels: the event format, the two clocks, the weight in kilograms, an iMile number without a carrier name, and customs events that arrive after the courier's first own scan. Not seen yet, and reported in the log the first time it matters:
-
-- the texts "driver is out for delivery" and "delivery associate is out for delivery"
-- whether the format of an iMile number is ever used by another courier
+Seen on real parcels: the event format, the two clocks, the weight in kilograms, an iMile number without a carrier name, and customs events that arrive after the courier's first own scan. Not seen yet, and reported in the log the first time it matters: whether another courier ever uses the format of an iMile number.
 
 What `carrierCode` and `transferNoUrl` hold when Topyou fills them is not known either.
 

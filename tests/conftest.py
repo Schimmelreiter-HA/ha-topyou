@@ -25,7 +25,6 @@ def reset_one_shot_warnings():
     """
     parcels._unmapped_statuses_logged.clear()
     parcels._unparseable_times_logged.clear()
-    parcels._unseen_texts_logged.clear()
     handoff._guesses_logged.clear()
 
 
